@@ -1,0 +1,156 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Repository Scan Report</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .container {
+            max-width: 1000px;
+            margin: 30px auto;
+            padding: 20px;
+        }
+
+        .section {
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            padding: 18px;
+            margin: 15px 0;
+        }
+
+        .file-card {
+            border-bottom: 1px solid #ddd;
+            padding: 12px 0;
+        }
+
+        button {
+            padding: 10px 16px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <button onclick="window.location.href='/repositories'">
+        Back to Repositories
+    </button>
+
+    <h1>Repository Scan Report</h1>
+    <div id="report">Loading report...</div>
+</div>
+
+<script>
+    const token = localStorage.getItem("access_token");
+    const report = document.getElementById("report");
+
+    function addText(parent, tag, value) {
+        const element = document.createElement(tag);
+        element.textContent = value ?? "";
+        parent.appendChild(element);
+        return element;
+    }
+
+    async function loadReport() {
+        if (!token) {
+            report.textContent = "Please log in first.";
+            return;
+        }
+
+        try {
+            const response = await fetch("/api/repositories/last-report", {
+                headers: {
+                    "Authorization": "Bearer " + token
+                }
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                report.textContent = data.message || "Report unavailable.";
+                return;
+            }
+
+            const summary = data.repository_summary || {};
+
+            const overview = document.createElement("div");
+            overview.className = "section";
+
+            addText(overview, "h2", "Repository Overview");
+            addText(overview, "p", "Python Files: " + (summary.total_files ?? 0));
+            addText(overview, "p", "Total Lines: " + (summary.total_lines ?? 0));
+            addText(overview, "p", "Total Functions: " + (summary.total_functions ?? 0));
+            addText(overview, "p", "Security Issues: " + (summary.total_security_issues ?? 0));
+            addText(overview, "p", "Average Technical Debt Score: " + (summary.average_technical_debt_score ?? 0));
+
+            report.textContent = "";
+            report.appendChild(overview);
+
+            const depScan = data.dependency_scan || {};
+            if (depScan.status === "success") {
+                const depSection = document.createElement("div");
+                depSection.className = "section";
+                addText(depSection, "h2", "📦 Dependency Vulnerability Audit (requirements.txt)");
+                addText(depSection, "p", "Total Packages Scanned: " + (depScan.total_packages ?? 0));
+                addText(depSection, "p", "Vulnerable Packages: " + (depScan.vulnerable_packages ?? 0));
+                addText(depSection, "p", "Total CVE Vulnerabilities: " + (depScan.total_vulnerabilities ?? 0));
+
+                if (depScan.vulnerable_packages > 0) {
+                    (depScan.packages || []).filter(p => p.status === "VULNERABLE").forEach(pkg => {
+                        const pkgCard = document.createElement("div");
+                        pkgCard.className = "file-card";
+                        pkgCard.style.background = "#fff7ed";
+                        pkgCard.style.padding = "12px";
+                        pkgCard.style.marginTop = "10px";
+                        pkgCard.style.borderRadius = "4px";
+                        addText(pkgCard, "h3", pkg.package_name + " (v" + pkg.installed_version + ")");
+                        (pkg.vulnerabilities || []).forEach(v => {
+                            addText(pkgCard, "p", "• [" + v.severity + "] " + v.cve + ": " + v.summary);
+                        });
+                        addText(pkgCard, "p", "Remediation: " + pkg.recommended_fix);
+                        depSection.appendChild(pkgCard);
+                    });
+                } else {
+                    addText(depSection, "p", "✓ All repository dependencies are secure.");
+                }
+                report.appendChild(depSection);
+            }
+
+            const files = document.createElement("div");
+            files.className = "section";
+
+            addText(files, "h2", "File-by-File Results");
+
+            (data.file_results || []).forEach(item => {
+                const card = document.createElement("div");
+                card.className = "file-card";
+
+                const quality = item.quality_analysis || {};
+                const security = item.security_analysis || {};
+                const debt = item.technical_debt || {};
+
+                addText(card, "h3", item.file_name || "Python file");
+                addText(card, "p", "Lines: " + (quality.total_lines ?? 0));
+                addText(card, "p", "Functions: " + (quality.total_functions ?? 0));
+                addText(card, "p", "Maintainability: " + (quality.maintainability_index ?? "N/A"));
+                addText(card, "p", "Security Issues: " + (security.total_issues ?? 0));
+                addText(card, "p", "Debt Score: " + (debt.technical_debt_score ?? "N/A"));
+
+                files.appendChild(card);
+            });
+
+            report.appendChild(files);
+
+        } catch (error) {
+            report.textContent = "Unable to load repository report.";
+        }
+    }
+
+    loadReport();
+</script>
+
+</body>
+</html>

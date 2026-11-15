@@ -1,0 +1,484 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Repository Scan History</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 30px;
+            background: #f4f6f9;
+            color: #222;
+            font-family: Arial, sans-serif;
+        }
+
+        .container {
+            max-width: 1150px;
+            margin: auto;
+        }
+
+        .header, .card {
+            background: white;
+            padding: 22px;
+            margin-bottom: 22px;
+            border-radius: 8px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+
+        h1, h2, h3 {
+            margin-top: 0;
+        }
+
+        a {
+            color: #2457a7;
+            text-decoration: none;
+            margin-right: 15px;
+        }
+
+        button {
+            padding: 10px 15px;
+            background: #2457a7;
+            color: white;
+            border: 0;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #193f7b;
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+        }
+
+        th, td {
+            padding: 13px;
+            border: 1px solid #ddd;
+            text-align: left;
+            overflow-wrap: anywhere;
+        }
+
+        th {
+            background: #eef2f7;
+        }
+
+        pre {
+            background: #f1f3f5;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .empty {
+            text-align: center;
+            padding: 25px;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+
+        .stat-card {
+            background: #f4f6f9;
+            padding: 18px;
+            border-radius: 6px;
+        }
+
+        .stat-card h3 {
+            font-size: 14px;
+            color: #555;
+            margin-bottom: 10px;
+        }
+
+        .stat-card p {
+            font-size: 25px;
+            font-weight: bold;
+            margin: 0;
+        }
+
+        .duplicate-group {
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            padding: 16px;
+            margin-bottom: 15px;
+        }
+
+        .duplicate-group h3 {
+            margin-bottom: 12px;
+        }
+
+        .duplicate-item {
+            background: #f4f6f9;
+            padding: 12px;
+            margin: 8px 0;
+            border-radius: 5px;
+            overflow-wrap: anywhere;
+        }
+
+        .no-duplicates {
+            background: #f4f6f9;
+            padding: 18px;
+            border-radius: 5px;
+        }
+
+        @media(max-width: 650px) {
+            body {
+                padding: 12px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="header">
+        <h1>Repository Scan History</h1>
+
+        <div>
+            <a href="/repositories">Back to Repositories</a>
+            <a href="/dependencies">Dependencies</a>
+            <a href="/dashboard">Dashboard</a>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Previous Repository Scans</h2>
+
+        <button onclick="loadHistory()">Refresh History</button>
+
+        <p id="message">Loading scan history...</p>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Scan ID</th>
+                        <th>Repository</th>
+                        <th>Scan Date</th>
+                        <th>Files Scanned</th>
+                        <th>Security Issues</th>
+                        <th>Average Quality Score</th>
+                        <th>Duplicate Functions</th>
+                        <th>Report</th>
+                    </tr>
+                </thead>
+
+                <tbody id="history-table">
+                    <tr>
+                        <td colspan="8">Loading...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card" id="report-section" hidden>
+
+        <h2>Repository Scan Report</h2>
+
+        <button onclick="document.getElementById('report-section').hidden = true">
+            Close Report
+        </button>
+
+        <div class="stats">
+            <div class="stat-card">
+                <h3>Files Scanned</h3>
+                <p id="report-files">0</p>
+            </div>
+
+            <div class="stat-card">
+                <h3>Security Issues</h3>
+                <p id="report-security">0</p>
+            </div>
+
+            <div class="stat-card">
+                <h3>Duplicate Groups</h3>
+                <p id="report-groups">0</p>
+            </div>
+
+            <div class="stat-card">
+                <h3>Duplicate Functions</h3>
+                <p id="report-duplicates">0</p>
+            </div>
+        </div>
+
+        <h2>Code Duplication Details</h2>
+
+        <div id="duplicate-details"></div>
+
+        <h2>Complete Scan Report</h2>
+
+        <pre id="report-content"></pre>
+
+    </div>
+
+</div>
+
+<script>
+    const token = localStorage.getItem("access_token");
+
+    if (!token) {
+        window.location.href = "/login";
+    }
+
+    let scanRecords = [];
+
+    function getSummary(scan) {
+        return scan.scan_result?.repository_summary ||
+               scan.repository_summary ||
+               {};
+    }
+
+    function getScanResult(scan) {
+        return scan.scan_result ||
+               scan.report ||
+               scan;
+    }
+
+    function addCell(row, value) {
+        const cell = document.createElement("td");
+        cell.textContent = value ?? "N/A";
+        row.appendChild(cell);
+        return cell;
+    }
+
+    async function loadHistory() {
+
+        const table = document.getElementById("history-table");
+        const message = document.getElementById("message");
+
+        message.textContent = "Loading scan history...";
+        table.replaceChildren();
+
+        try {
+            const response = await fetch(
+                "/api/repositories/scan-history",
+                {
+                    headers: {
+                        "Authorization": "Bearer " + token
+                    }
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || "Unable to load history");
+            }
+
+            scanRecords = Array.isArray(data)
+                ? data
+                : data.scans ||
+                  data.history ||
+                  data.repository_scans ||
+                  [];
+
+            if (scanRecords.length === 0) {
+
+                const row = document.createElement("tr");
+                const cell = document.createElement("td");
+
+                cell.colSpan = 8;
+                cell.className = "empty";
+                cell.textContent = "No repository scans found.";
+
+                row.appendChild(cell);
+                table.appendChild(row);
+
+                message.textContent = "No saved scans available.";
+                return;
+            }
+
+            scanRecords.forEach((scan, index) => {
+
+                const summary = getSummary(scan);
+                const report = getScanResult(scan);
+
+                const duplicateResult =
+                    report.duplicate_detection || {};
+
+                const row = document.createElement("tr");
+
+                addCell(row, scan.id ?? scan.scan_id ?? index + 1);
+
+                addCell(
+                    row,
+                    scan.repository_name ||
+                    scan.repo_name ||
+                    scan.repository_url ||
+                    scan.repo_url ||
+                    "Repository"
+                );
+
+                addCell(
+                    row,
+                    scan.created_at
+                        ? new Date(scan.created_at).toLocaleString()
+                        : "N/A"
+                );
+
+                addCell(row, summary.total_files ?? "N/A");
+
+                addCell(
+                    row,
+                    summary.total_security_issues ?? "N/A"
+                );
+
+                addCell(
+                    row,
+                    summary.average_technical_debt_score ?? "N/A"
+                );
+
+                addCell(
+                    row,
+                    duplicateResult.duplicate_functions_count ??
+                    summary.duplicate_functions_count ??
+                    "N/A"
+                );
+
+                const actionCell = document.createElement("td");
+                const button = document.createElement("button");
+
+                button.textContent = "View Report";
+
+                button.addEventListener("click", () => {
+                    showReport(index);
+                });
+
+                actionCell.appendChild(button);
+                row.appendChild(actionCell);
+
+                table.appendChild(row);
+            });
+
+            message.textContent =
+                "Total repository scans: " + scanRecords.length;
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    function showReport(index) {
+
+        const scan = scanRecords[index];
+        const report = getScanResult(scan);
+
+        const summary = report.repository_summary || {};
+        const duplicateResult = report.duplicate_detection || {};
+
+        document.getElementById("report-files").textContent =
+            report.successfully_scanned ??
+            summary.total_files ??
+            0;
+
+        document.getElementById("report-security").textContent =
+            summary.total_security_issues ?? 0;
+
+        document.getElementById("report-groups").textContent =
+            duplicateResult.total_duplicate_groups ??
+            summary.total_duplicate_groups ??
+            0;
+
+        document.getElementById("report-duplicates").textContent =
+            duplicateResult.duplicate_functions_count ??
+            summary.duplicate_functions_count ??
+            0;
+
+        displayDuplicates(duplicateResult);
+
+        document.getElementById("report-content").textContent =
+            JSON.stringify(report, null, 4);
+
+        document.getElementById("report-section").hidden = false;
+
+        document.getElementById("report-section").scrollIntoView({
+            behavior: "smooth"
+        });
+    }
+
+    function displayDuplicates(duplicateResult) {
+
+        const container = document.getElementById("duplicate-details");
+
+        container.replaceChildren();
+
+        const groups = duplicateResult.duplicate_groups || [];
+
+        if (groups.length === 0) {
+
+            const message = document.createElement("p");
+
+            message.className = "no-duplicates";
+            message.textContent =
+                "No duplicate functions were detected in this repository.";
+
+            container.appendChild(message);
+            return;
+        }
+
+        groups.forEach((group, index) => {
+
+            const groupDiv = document.createElement("div");
+            groupDiv.className = "duplicate-group";
+
+            const heading = document.createElement("h3");
+
+            heading.textContent =
+                "Duplicate Group " + (index + 1) +
+                " (" + group.duplicate_count + " functions)";
+
+            groupDiv.appendChild(heading);
+
+            group.functions.forEach(func => {
+
+                const item = document.createElement("div");
+
+                item.className = "duplicate-item";
+
+                item.textContent =
+                    "Function: " + func.function_name +
+                    " | File: " + func.file_name +
+                    " | Lines: " + func.start_line +
+                    "-" + func.end_line;
+
+                groupDiv.appendChild(item);
+            });
+
+            container.appendChild(groupDiv);
+        });
+    }
+
+    loadHistory();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Dependency Vulnerability Scanner - AI Code Analyzer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+            color: white;
+            text-transform: uppercase;
+        }
+        .badge-critical { background-color: #dc2626; }
+        .badge-high { background-color: #ea580c; }
+        .badge-medium { background-color: #d97706; }
+        .badge-low { background-color: #2563eb; }
+        .badge-secure { background-color: #16a34a; }
+
+        .vuln-card {
+            border-left: 4px solid #ea580c;
+            padding: 15px;
+            margin: 12px 0;
+            background: #fff7ed;
+            border-radius: 4px;
+        }
+        .secure-card {
+            border-left: 4px solid #16a34a;
+            padding: 15px;
+            margin: 12px 0;
+            background: #f0fdf4;
+            border-radius: 4px;
+        }
+        .code-box {
+            background: #1e293b;
+            color: #f8fafc;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-family: Consolas, monospace;
+            font-size: 13px;
+            display: inline-block;
+            margin-top: 6px;
+        }
+        .btn-secondary {
+            background: #475569;
+            margin-left: 10px;
+        }
+        .btn-secondary:hover {
+            background: #334155;
+        }
+    </style>
+</head>
+<body>
+
+<nav class="navbar">
+    <h2>AI Code Analyzer</h2>
+    <div>
+        <a href="/dashboard">Dashboard</a>
+        <a href="/analyzer">Analyzer</a>
+        <a href="/repositories">Repositories</a>
+        <a href="/dependencies">Dependencies</a>
+        <a href="/history">History</a>
+        <a href="#" onclick="logout()">Logout</a>
+    </div>
+</nav>
+
+<div class="container">
+
+    <div class="card">
+        <h1>Dependency Vulnerability Scanner (SCA)</h1>
+        <p>
+            Audit third-party dependencies from <code>requirements.txt</code> against the 
+            Google OSV database and CVE advisories to identify known vulnerabilities and supply-chain risks.
+        </p>
+
+        <textarea
+            id="requirementsInput"
+            placeholder="Paste your requirements.txt content here... e.g.&#10;flask==1.1.2&#10;requests==2.20.0&#10;urllib3==1.25.8&#10;pytest==7.4.0"
+        ></textarea>
+
+        <div style="margin: 10px 0;">
+            <label style="font-weight: bold; margin-right: 10px;">Or upload a file:</label>
+            <input type="file" id="fileInput" accept=".txt" style="display:inline-block; width: auto; padding: 6px;">
+        </div>
+
+        <div style="margin-top: 15px;">
+            <button onclick="scanDependencies()">Scan Dependencies</button>
+            <button class="btn-secondary" onclick="loadSampleRequirements()">Load Sample Vulnerable File</button>
+        </div>
+
+        <div id="message" class="message" style="display: none;"></div>
+    </div>
+
+    <div id="results"></div>
+
+</div>
+
+<script>
+const token = localStorage.getItem("access_token");
+if (!token) {
+    window.location.href = "/login";
+}
+
+function logout() {
+    localStorage.removeItem("access_token");
+    window.location.href = "/login";
+}
+
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, function(c) {
+        return {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        }[c];
+    });
+}
+
+function loadSampleRequirements() {
+    const sample = `flask==1.1.2
+requests==2.20.0
+urllib3==1.25.8
+django==2.2.0
+pyyaml==5.1
+pytest==7.4.0`;
+    document.getElementById("requirementsInput").value = sample;
+}
+
+// Read file when selected
+document.getElementById("fileInput").addEventListener("change", function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(event) {
+        document.getElementById("requirementsInput").value = event.target.result;
+    };
+    reader.readAsText(file);
+});
+
+async function scanDependencies() {
+    const content = document.getElementById("requirementsInput").value;
+    const message = document.getElementById("message");
+    const results = document.getElementById("results");
+
+    if (!content.trim()) {
+        message.style.display = "block";
+        message.textContent = "Please enter requirements.txt content or choose a file.";
+        return;
+    }
+
+    message.style.display = "block";
+    message.textContent = "Auditing dependencies against security databases...";
+    results.innerHTML = "";
+
+    try {
+        const response = await fetch("/api/dependencies/scan", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + token
+            },
+            body: JSON.stringify({ requirements: content })
+        });
+
+        const data = await response.json();
+
+        if (response.status === 401) {
+            logout();
+            return;
+        }
+
+        if (!response.ok) {
+            message.textContent = data.message || "Dependency audit failed.";
+            return;
+        }
+
+        message.textContent = data.message;
+
+        const breakdown = data.severity_breakdown || {};
+        const packages = data.packages || [];
+
+        let outputHTML = `
+            <div class="card">
+                <h2>Dependency Audit Summary</h2>
+                <div class="grid" style="margin-top: 15px;">
+                    <div class="card" style="box-shadow: none; border: 1px solid #e2e8f0;">
+                        <h3>Total Packages</h3>
+                        <p class="stat">${escapeHTML(data.total_packages)}</p>
+                    </div>
+                    <div class="card" style="box-shadow: none; border: 1px solid #e2e8f0;">
+                        <h3>Vulnerable Packages</h3>
+                        <p class="stat" style="color: #ea580c;">${escapeHTML(data.vulnerable_packages)}</p>
+                    </div>
+                    <div class="card" style="box-shadow: none; border: 1px solid #e2e8f0;">
+                        <h3>Total Vulnerabilities</h3>
+                        <p class="stat" style="color: #dc2626;">${escapeHTML(data.total_vulnerabilities)}</p>
+                    </div>
+                    <div class="card" style="box-shadow: none; border: 1px solid #e2e8f0;">
+                        <h3>Safe Packages</h3>
+                        <p class="stat" style="color: #16a34a;">${escapeHTML(data.secure_packages)}</p>
+                    </div>
+                </div>
+
+                <div style="margin-top: 20px;">
+                    <h4>Severity Breakdown</h4>
+                    <div style="margin-top: 8px;">
+                        <span class="badge badge-critical">Critical: ${escapeHTML(breakdown.CRITICAL || 0)}</span>
+                        <span class="badge badge-high" style="margin-left:8px;">High: ${escapeHTML(breakdown.HIGH || 0)}</span>
+                        <span class="badge badge-medium" style="margin-left:8px;">Medium: ${escapeHTML(breakdown.MEDIUM || 0)}</span>
+                        <span class="badge badge-low" style="margin-left:8px;">Low: ${escapeHTML(breakdown.LOW || 0)}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>Package Details & Remediation</h2>
+                ${
+                    packages.length ? packages.map(pkg => {
+                        const isVuln = pkg.status === "VULNERABLE";
+                        return `
+                            <div class="${isVuln ? 'vuln-card' : 'secure-card'}">
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <h3>${escapeHTML(pkg.package_name)} <small style="font-size: 14px; font-weight: normal; color: #64748b;">(v${escapeHTML(pkg.installed_version)})</small></h3>
+                                    <span class="badge ${isVuln ? 'badge-high' : 'badge-secure'}">${escapeHTML(pkg.status)}</span>
+                                </div>
+
+                                ${isVuln ? `
+                                    <div style="margin-top: 10px;">
+                                        <strong>Vulnerabilities Found:</strong>
+                                        <ul style="margin: 8px 0 8px 20px;">
+                                            ${pkg.vulnerabilities.map(v => `
+                                                <li style="margin-bottom: 6px;">
+                                                    <span class="badge ${
+                                                        v.severity === 'CRITICAL' ? 'badge-critical' :
+                                                        v.severity === 'HIGH' ? 'badge-high' :
+                                                        v.severity === 'LOW' ? 'badge-low' : 'badge-medium'
+                                                    }">${escapeHTML(v.severity)}</span>
+                                                    <strong>${escapeHTML(v.cve)}:</strong> ${escapeHTML(v.summary)}
+                                                    ${v.fixed_in && v.fixed_in !== 'Unknown' ? `<br><small style="color: #475569;">Patched in version: <strong>${escapeHTML(v.fixed_in)}</strong></small>` : ''}
+                                                </li>
+                                            `).join('')}
+                                        </ul>
+                                        <div>
+                                            <strong>Recommended Remediation Command:</strong><br>
+                                            <div class="code-box">${escapeHTML(pkg.recommended_fix)}</div>
+                                        </div>
+                                    </div>
+                                ` : `
+                                    <p style="margin-top: 8px; color: #15803d;">
+                                        &check; No known CVE vulnerabilities found for this installed version.
+                                    </p>
+                                `}
+                            </div>
+                        `;
+                    }).join('') : '<p>No packages found.</p>'
+                }
+            </div>
+        `;
+
+        results.innerHTML = outputHTML;
+
+    } catch (err) {
+        message.textContent = "Unable to connect to the dependency audit service.";
+    }
+}
+</script>
+
+</body>
+</html>
+

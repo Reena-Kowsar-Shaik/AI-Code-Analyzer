@@ -1,0 +1,377 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Code Analyzer - AI Code Analyzer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<nav class="navbar">
+    <h2>AI Code Analyzer</h2>
+    <div>
+        <a href="/dashboard">Dashboard</a>
+        <a href="/analyzer">Analyzer</a>
+        <a href="/repositories">Repositories</a>
+        <a href="/dependencies">Dependencies</a>
+        <a href="/history">History</a>
+        <a href="#" onclick="logout()">Logout</a>
+    </div>
+</nav>
+
+<div class="container">
+
+    <div class="card">
+        <h1>Python Code Analyzer</h1>
+
+        <p>
+            Paste your Python code below to analyze its quality,
+            security, technical debt and duplicate functions.
+        </p>
+
+        <textarea
+            id="code"
+            placeholder="Paste your Python code here..."
+        ></textarea>
+
+        <button onclick="analyzeCode()">Analyze Code</button>
+
+        <div id="message" class="message"></div>
+    </div>
+
+    <div id="results"></div>
+
+</div>
+
+<script>
+
+const token = localStorage.getItem("access_token");
+
+if (!token) {
+    window.location.href = "/login";
+}
+
+// Escape text before inserting dynamic values into HTML
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, function(character) {
+        return {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        }[character];
+    });
+}
+
+async function analyzeCode() {
+
+    const code = document.getElementById("code").value;
+    const message = document.getElementById("message");
+    const results = document.getElementById("results");
+
+    if (!code.trim()) {
+        message.textContent = "Please enter Python code.";
+        return;
+    }
+
+    message.textContent = "Analyzing code...";
+    results.innerHTML = "";
+
+    try {
+
+        const response = await fetch("/api/analyze", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + token
+            },
+            body: JSON.stringify({ code: code })
+        });
+
+        const data = await response.json();
+
+        if (response.status === 401) {
+            localStorage.removeItem("access_token");
+            window.location.href = "/login";
+            return;
+        }
+
+        if (!response.ok) {
+            message.textContent =
+                data.message || "Analysis failed.";
+            return;
+        }
+
+        message.textContent = data.message;
+
+        const quality = data.quality_analysis || {};
+        const security = data.security_analysis || {};
+        const debt = data.technical_debt || {};
+
+        // Duplicate detection results
+        const duplicate =
+            data.duplicate_detection ||
+            quality.duplicate_detection ||
+            {};
+
+        // Code quality section
+        const qualityHTML = `
+            <div class="card">
+                <h2>Code Quality Results</h2>
+
+                <p>Total Lines:
+                    <strong>${escapeHTML(quality.total_lines)}</strong>
+                </p>
+
+                <p>Total Functions:
+                    <strong>${escapeHTML(quality.total_functions)}</strong>
+                </p>
+
+                <p>Total Classes:
+                    <strong>${escapeHTML(quality.total_classes)}</strong>
+                </p>
+
+                <p>Maintainability Index:
+                    <strong>${escapeHTML(quality.maintainability_index)}</strong>
+                </p>
+
+                <h3>Cyclomatic Complexity</h3>
+
+                <pre>${escapeHTML(JSON.stringify(
+                    quality.cyclomatic_complexity || [],
+                    null,
+                    2
+                ))}</pre>
+            </div>
+        `;
+
+        // Technical debt section
+        const debtHTML = `
+            <div class="card">
+                <h2>Technical Debt Analysis</h2>
+
+                <p class="stat">
+                    ${escapeHTML(debt.technical_debt_score ?? 0)}/100
+                </p>
+
+                <p>Quality Rating:
+                    <strong>${escapeHTML(debt.quality_rating)}</strong>
+                </p>
+
+                <p>Issues Found:
+                    <strong>${escapeHTML(debt.issues_found ?? 0)}</strong>
+                </p>
+
+                <h3>Recommendations</h3>
+
+                <pre>${escapeHTML(JSON.stringify(
+                    debt.recommendations || [],
+                    null,
+                    2
+                ))}</pre>
+            </div>
+        `;
+
+        // Security section
+        const securityHTML = `
+            <div class="card">
+                <h2>Security Analysis</h2>
+
+                <p>Total Security Issues:
+                    <strong>${escapeHTML(security.total_issues ?? 0)}</strong>
+                </p>
+
+                <pre>${escapeHTML(JSON.stringify(
+                    security.security_issues || [],
+                    null,
+                    2
+                ))}</pre>
+            </div>
+        `;
+
+        // Duplicate detection section
+        let duplicateHTML = "";
+
+        if (duplicate.status === "success") {
+
+            const groups = duplicate.duplicate_groups || [];
+
+            duplicateHTML = `
+                <div class="card">
+                    <h2>Duplicate Function Detection</h2>
+
+                    <p>Total Duplicate Groups:
+                        <strong>${escapeHTML(
+                            duplicate.total_duplicate_groups ?? 0
+                        )}</strong>
+                    </p>
+
+                    <p>Duplicate Functions:
+                        <strong>${escapeHTML(
+                            duplicate.duplicate_functions_count ?? 0
+                        )}</strong>
+                    </p>
+
+                    ${
+                        groups.length
+                        ? groups.map((group, index) => `
+                            <div class="card">
+
+                                <h3>Duplicate Group ${index + 1}</h3>
+
+                                <p>Functions in this group:
+                                    <strong>${escapeHTML(
+                                        group.duplicate_count
+                                    )}</strong>
+                                </p>
+
+                                ${ (group.functions || []).map(func => `
+                                    <p>
+                                        <strong>Function:</strong>
+                                        ${escapeHTML(func.function_name)}
+                                        <br>
+                                        <strong>Start Line:</strong>
+                                        ${escapeHTML(func.start_line)}
+                                        <br>
+                                        <strong>End Line:</strong>
+                                        ${escapeHTML(func.end_line)}
+                                    </p>
+                                    <hr>
+                                `).join("") }
+
+                            </div>
+                        `).join("")
+                        : "<p>No duplicate functions detected.</p>"
+                    }
+
+                    <p>
+                        <small>
+                            Detection is based on structurally identical
+                            function bodies.
+                        </small>
+                    </p>
+                </div>
+            `;
+
+        } else {
+
+            duplicateHTML = `
+                <div class="card">
+                    <h2>Duplicate Function Detection</h2>
+                    <p>Duplicate detection results are unavailable.</p>
+                </div>
+            `;
+
+        }
+
+        // AI Code Review & Optimizer section
+        const aiReview = data.ai_review || quality.ai_review || {};
+        let aiHTML = "";
+
+        if (aiReview && aiReview.status === "success") {
+            const suggestions = aiReview.suggestions || [];
+            const complexity = aiReview.complexity_analysis || {};
+            window._currentRefactoredCode = aiReview.refactored_code || "";
+
+            aiHTML = `
+                <div class="card" style="border: 2px solid #2563eb; background: #fafcff;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
+                        <h2 style="margin: 0; color: #1e40af;">🤖 AI Code Review &amp; Smart Refactoring</h2>
+                        <span style="background: #dbeafe; color: #1e40af; padding: 4px 10px; border-radius: 4px; font-weight: bold; font-size: 13px;">
+                            ${escapeHTML(aiReview.engine)}
+                        </span>
+                    </div>
+
+                    <p style="font-size: 15px; line-height: 1.6; margin-bottom: 15px;">
+                        <strong>AI Executive Summary:</strong><br>
+                        ${escapeHTML(aiReview.summary)}
+                    </p>
+
+                    <div style="background: #f1f5f9; padding: 12px 16px; border-radius: 6px; margin-bottom: 15px;">
+                        <strong>Algorithmic Complexity Estimate:</strong>
+                        <span style="margin-left: 10px; font-weight: bold; color: #2563eb;">Time: ${escapeHTML(complexity.time_complexity || 'N/A')}</span>
+                        <span style="margin-left: 15px; font-weight: bold; color: #7c3aed;">Space: ${escapeHTML(complexity.space_complexity || 'N/A')}</span>
+                        ${complexity.notes ? `<p style="margin-top: 5px; font-size: 13px; color: #475569;">${escapeHTML(complexity.notes)}</p>` : ''}
+                    </div>
+
+                    <h3>Optimization &amp; Code Improvement Opportunities (${suggestions.length})</h3>
+                    ${
+                        suggestions.length ? suggestions.map(s => `
+                            <div style="background: #ffffff; border-left: 4px solid ${
+                                s.severity === 'HIGH' ? '#ef4444' : s.severity === 'MEDIUM' ? '#f59e0b' : '#3b82f6'
+                            }; padding: 10px 14px; margin: 10px 0; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <strong>${escapeHTML(s.issue)}</strong>
+                                    <span style="font-size: 12px; font-weight: bold; color: ${
+                                        s.severity === 'HIGH' ? '#b91c1c' : s.severity === 'MEDIUM' ? '#d97706' : '#2563eb'
+                                    };">${escapeHTML(s.severity)} &bull; Line ${escapeHTML(s.line)}</span>
+                                </div>
+                                <p style="margin-top: 5px; font-size: 14px; color: #334155;">
+                                    <em>Recommendation:</em> ${escapeHTML(s.recommendation)}
+                                </p>
+                            </div>
+                        `).join('') : '<p style="color: #16a34a;">&check; No critical code smells or anti-patterns detected.</p>'
+                    }
+
+                    <div style="margin-top: 25px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                            <h3 style="margin: 0;">✨ AI-Refactored Python Code</h3>
+                            <div>
+                                <button onclick="copyRefactoredCode()" style="padding: 6px 14px; font-size: 13px; background: #059669;">Copy Code</button>
+                                <button onclick="downloadRefactoredCode()" style="padding: 6px 14px; font-size: 13px; background: #475569; margin-left: 6px;">Download .py</button>
+                            </div>
+                        </div>
+                        <p style="font-size: 13px; color: #64748b; margin-top: 6px;">
+                            ${escapeHTML(aiReview.refactor_explanation || 'Cleaned, PEP-8 compliant, and optimized.')}
+                        </p>
+                        <pre style="background: #0f172a; color: #f8fafc; padding: 16px; border-radius: 6px; font-size: 14px; margin-top: 8px;"><code>${escapeHTML(aiReview.refactored_code)}</code></pre>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Display all results
+        results.innerHTML =
+            qualityHTML +
+            debtHTML +
+            securityHTML +
+            duplicateHTML +
+            aiHTML;
+
+    } catch (error) {
+
+        message.textContent =
+            "Unable to connect to the server.";
+
+    }
+}
+
+function copyRefactoredCode() {
+    if (!window._currentRefactoredCode) return;
+    navigator.clipboard.writeText(window._currentRefactoredCode);
+    alert("Refactored Python code copied to clipboard!");
+}
+
+function downloadRefactoredCode() {
+    if (!window._currentRefactoredCode) return;
+    const blob = new Blob([window._currentRefactoredCode], { type: "text/x-python" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "optimized_code.py";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
+
+function logout() {
+    localStorage.removeItem("access_token");
+    window.location.href = "/login";
+}
+
+</script>
+
+</body>
+</html>

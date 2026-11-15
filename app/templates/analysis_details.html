@@ -1,0 +1,526 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Analysis Report - AI Code Analyzer</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <style>
+        .report-container {
+            max-width: 1100px;
+            margin: 30px auto;
+            padding: 20px;
+        }
+
+        .report-card {
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .report-card pre {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        .report-actions {
+            display: flex;
+            gap: 10px;
+            margin: 20px 0;
+            flex-wrap: wrap;
+        }
+
+        .report-actions button {
+            padding: 10px 16px;
+            cursor: pointer;
+        }
+
+        .duplicate-group {
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin: 12px 0;
+            border-radius: 5px;
+        }
+
+        .finding {
+            border-bottom: 1px solid #ddd;
+            padding: 12px 0;
+        }
+
+        .stat-value {
+            font-size: 28px;
+            font-weight: bold;
+        }
+
+        .error-message {
+            color: #b00020;
+        }
+    </style>
+</head>
+
+<body>
+
+<nav class="navbar">
+    <h2>AI Code Analyzer</h2>
+
+    <div>
+        <a href="/dashboard">Dashboard</a>
+        <a href="/analyzer">Analyzer</a>
+        <a href="/repositories">Repositories</a>
+        <a href="/dependencies">Dependencies</a>
+        <a href="/history">History</a>
+    </div>
+</nav>
+
+<div class="report-container">
+
+    <h1>Complete Analysis Report</h1>
+
+    <p>Analysis ID: <strong>{{ analysis_id }}</strong></p>
+
+    <div class="report-actions">
+
+        <button onclick="window.location.href='/history'">
+            Back to History
+        </button>
+
+        <button onclick="window.print()">
+            Print Report
+        </button>
+
+    </div>
+
+    <p id="message">Loading analysis report...</p>
+
+    <div id="report"></div>
+
+</div>
+
+<script>
+
+const token = localStorage.getItem("access_token");
+
+const analysisId = {{ analysis_id | tojson }};
+
+if (!token) {
+    window.location.href = "/login";
+}
+
+
+// Safely escape dynamic values
+function escapeHTML(value) {
+
+    return String(value ?? "").replace(/[&<>"']/g, function(character) {
+
+        return {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        }[character];
+
+    });
+
+}
+
+
+function formatDate(value) {
+
+    if (!value) {
+        return "N/A";
+    }
+
+    const date = new Date(value);
+
+    return isNaN(date.getTime())
+        ? "N/A"
+        : date.toLocaleString();
+
+}
+
+
+// Load individual analysis report
+async function loadReport() {
+
+    const message = document.getElementById("message");
+
+    const report = document.getElementById("report");
+
+    try {
+
+        const response = await fetch(
+            `/api/history/${analysisId}`,
+            {
+                headers: {
+                    "Authorization": "Bearer " + token
+                }
+            }
+        );
+
+        const data = await response.json();
+
+        if (response.status === 401) {
+
+            localStorage.removeItem("access_token");
+
+            window.location.href = "/login";
+
+            return;
+        }
+
+        if (!response.ok) {
+
+            message.textContent =
+                data.message || "Unable to load analysis report.";
+
+            message.className = "error-message";
+
+            return;
+        }
+
+        message.textContent = "";
+
+        const quality = data.quality_analysis || {};
+
+        const security = data.security_analysis || {};
+
+        const debt = data.technical_debt || {};
+
+        const duplicate =
+            data.duplicate_detection ||
+            quality.duplicate_detection ||
+            {};
+
+        const duplicateGroups =
+            duplicate.duplicate_groups || [];
+
+        const securityIssues =
+            security.security_issues || [];
+
+        const recommendations =
+            debt.recommendations || [];
+
+        const complexity =
+            quality.cyclomatic_complexity || [];
+
+
+        // Original Python source code
+        const sourceHTML = `
+            <div class="report-card">
+
+                <h2>Original Python Code</h2>
+
+                <pre>${escapeHTML(data.code || "Code unavailable")}</pre>
+
+            </div>
+        `;
+
+
+        // Code quality
+        const qualityHTML = `
+            <div class="report-card">
+
+                <h2>Code Quality Analysis</h2>
+
+                <p>
+                    Total Lines:
+                    <strong>${escapeHTML(quality.total_lines ?? 0)}</strong>
+                </p>
+
+                <p>
+                    Total Functions:
+                    <strong>${escapeHTML(quality.total_functions ?? 0)}</strong>
+                </p>
+
+                <p>
+                    Total Classes:
+                    <strong>${escapeHTML(quality.total_classes ?? 0)}</strong>
+                </p>
+
+                <p>
+                    Maintainability Index:
+                    <strong>${escapeHTML(quality.maintainability_index ?? "N/A")}</strong>
+                </p>
+
+                <h3>Cyclomatic Complexity</h3>
+
+                <pre>${escapeHTML(
+                    JSON.stringify(complexity, null, 2)
+                )}</pre>
+
+            </div>
+        `;
+
+
+        // Technical debt
+        const debtHTML = `
+            <div class="report-card">
+
+                <h2>Technical Debt Analysis</h2>
+
+                <p class="stat-value">
+                    ${escapeHTML(debt.technical_debt_score ?? 0)}/100
+                </p>
+
+                <p>
+                    Quality Rating:
+                    <strong>${escapeHTML(debt.quality_rating ?? "N/A")}</strong>
+                </p>
+
+                <p>
+                    Issues Found:
+                    <strong>${escapeHTML(debt.issues_found ?? 0)}</strong>
+                </p>
+
+                <h3>Recommendations</h3>
+
+                ${
+                    recommendations.length
+                    ? `<ul>
+                        ${recommendations.map(item => `
+                            <li>${escapeHTML(item)}</li>
+                        `).join("")}
+                       </ul>`
+                    : "<p>No recommendations available.</p>"
+                }
+
+            </div>
+        `;
+
+
+        // Security findings
+        const securityHTML = `
+            <div class="report-card">
+
+                <h2>Security Analysis</h2>
+
+                <p>
+                    Total Security Issues:
+                    <strong>${escapeHTML(security.total_issues ?? 0)}</strong>
+                </p>
+
+                ${
+                    securityIssues.length
+                    ? securityIssues.map((issue, index) => `
+
+                        <div class="finding">
+
+                            <h3>Security Issue ${index + 1}</h3>
+
+                            <p>
+                                <strong>Severity:</strong>
+                                ${escapeHTML(issue.severity ?? "N/A")}
+                            </p>
+
+                            <p>
+                                <strong>Issue:</strong>
+                                ${escapeHTML(issue.issue_text ?? issue.test_name ?? "N/A")}
+                            </p>
+
+                            <p>
+                                <strong>File:</strong>
+                                ${escapeHTML(issue.filename ?? "N/A")}
+                            </p>
+
+                            <p>
+                                <strong>Line:</strong>
+                                ${escapeHTML(issue.line_number ?? "N/A")}
+                            </p>
+
+                        </div>
+
+                    `).join("")
+                    : "<p>No security issues detected.</p>"
+                }
+
+            </div>
+        `;
+
+
+        // Duplicate detection
+        const duplicateHTML = `
+            <div class="report-card">
+
+                <h2>Duplicate Function Detection</h2>
+
+                <p>
+                    Duplicate Groups:
+                    <strong>${escapeHTML(
+                        duplicate.total_duplicate_groups ?? 0
+                    )}</strong>
+                </p>
+
+                <p>
+                    Duplicate Functions:
+                    <strong>${escapeHTML(
+                        duplicate.duplicate_functions_count ?? 0
+                    )}</strong>
+                </p>
+
+                ${
+                    duplicateGroups.length
+                    ? duplicateGroups.map((group, index) => `
+
+                        <div class="duplicate-group">
+
+                            <h3>Duplicate Group ${index + 1}</h3>
+
+                            <p>
+                                Number of Functions:
+                                ${escapeHTML(group.duplicate_count)}
+                            </p>
+
+                            ${(group.functions || []).map(func => `
+
+                                <p>
+                                    <strong>Function:</strong>
+                                    ${escapeHTML(func.function_name)}
+                                    <br>
+
+                                    <strong>Start Line:</strong>
+                                    ${escapeHTML(func.start_line)}
+                                    <br>
+
+                                    <strong>End Line:</strong>
+                                    ${escapeHTML(func.end_line)}
+                                </p>
+
+                            `).join("")}
+
+                        </div>
+
+                    `).join("")
+                    : "<p>No duplicate functions detected.</p>"
+                }
+
+                <p>
+                    <small>
+                        Detection identifies structurally identical
+                        function bodies.
+                    </small>
+                </p>
+
+            </div>
+        `;
+
+
+        // Report information
+        const informationHTML = `
+            <div class="report-card">
+
+                <h2>Report Information</h2>
+
+                <p>
+                    Analysis ID:
+                    <strong>${escapeHTML(data.analysis_id)}</strong>
+                </p>
+
+                <p>
+                    Created At:
+                    <strong>${escapeHTML(formatDate(data.created_at))}</strong>
+                </p>
+
+            </div>
+        `;
+
+
+        // AI Code Review & Refactoring
+        const aiReview = data.ai_review || quality.ai_review || {};
+        let aiHTML = "";
+
+        if (aiReview && aiReview.status === "success") {
+            const suggestions = aiReview.suggestions || [];
+            const complexity = aiReview.complexity_analysis || {};
+
+            aiHTML = `
+                <div class="report-card" style="border-left: 4px solid #2563eb;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
+                        <h2 style="margin: 0; color: #1e40af;">🤖 AI Code Review &amp; Optimization</h2>
+                        <span style="background: #dbeafe; color: #1e40af; padding: 4px 10px; border-radius: 4px; font-weight: bold; font-size: 13px;">
+                            ${escapeHTML(aiReview.engine)}
+                        </span>
+                    </div>
+
+                    <p style="font-size: 15px; line-height: 1.6; margin-bottom: 15px;">
+                        <strong>Executive Summary:</strong><br>
+                        ${escapeHTML(aiReview.summary)}
+                    </p>
+
+                    <div style="background: #f1f5f9; padding: 12px 16px; border-radius: 6px; margin-bottom: 15px;">
+                        <strong>Algorithmic Complexity:</strong>
+                        <span style="margin-left: 10px; font-weight: bold; color: #2563eb;">Time: ${escapeHTML(complexity.time_complexity || 'N/A')}</span>
+                        <span style="margin-left: 15px; font-weight: bold; color: #7c3aed;">Space: ${escapeHTML(complexity.space_complexity || 'N/A')}</span>
+                        ${complexity.notes ? `<p style="margin-top: 5px; font-size: 13px; color: #475569;">${escapeHTML(complexity.notes)}</p>` : ''}
+                    </div>
+
+                    <h3>AI Identified Improvements (${suggestions.length})</h3>
+                    ${
+                        suggestions.length ? suggestions.map(s => `
+                            <div style="background: #f8fafc; border-left: 4px solid ${
+                                s.severity === 'HIGH' ? '#ef4444' : s.severity === 'MEDIUM' ? '#f59e0b' : '#3b82f6'
+                            }; padding: 10px 14px; margin: 10px 0; border-radius: 4px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <strong>${escapeHTML(s.issue)}</strong>
+                                    <span style="font-size: 12px; font-weight: bold; color: ${
+                                        s.severity === 'HIGH' ? '#b91c1c' : s.severity === 'MEDIUM' ? '#d97706' : '#2563eb'
+                                    };">${escapeHTML(s.severity)} &bull; Line ${escapeHTML(s.line)}</span>
+                                </div>
+                                <p style="margin-top: 5px; font-size: 14px; color: #334155;">
+                                    <em>Recommendation:</em> ${escapeHTML(s.recommendation)}
+                                </p>
+                            </div>
+                        `).join('') : '<p style="color: #16a34a;">&check; No critical improvements needed.</p>'
+                    }
+
+                    <div style="margin-top: 20px;">
+                        <h3>✨ AI Refactored Python Code</h3>
+                        <p style="font-size: 13px; color: #64748b; margin-top: 4px;">
+                            ${escapeHTML(aiReview.refactor_explanation || 'Cleaned, PEP-8 compliant, and optimized.')}
+                        </p>
+                        <pre style="background: #0f172a; color: #f8fafc; padding: 15px; border-radius: 6px; font-size: 14px; margin-top: 8px;"><code>${escapeHTML(aiReview.refactored_code)}</code></pre>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Display complete report
+        report.innerHTML =
+            informationHTML +
+            qualityHTML +
+            debtHTML +
+            securityHTML +
+            duplicateHTML +
+            aiHTML +
+            sourceHTML;
+
+    } catch (error) {
+
+        message.textContent =
+            "Unable to connect to the server.";
+
+        message.className = "error-message";
+
+    }
+
+}
+
+
+loadReport();
+
+</script>
+
+</body>
+</html>

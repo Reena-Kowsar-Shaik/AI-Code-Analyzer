@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Dashboard - AI Code Analyzer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body>
+
+<nav class="navbar">
+    <h2>AI Code Analyzer</h2>
+
+    <div>
+        <a href="/dashboard">Dashboard</a>
+        <a href="/analyzer">Analyzer</a>
+        <a href="/repositories">Repositories</a>
+        <a href="/dependencies">Dependencies</a>
+        <a href="/history">History</a>
+        <a href="#" onclick="logout()">Logout</a>
+    </div>
+</nav>
+
+<div class="container">
+
+    <h1>Dashboard</h1>
+    <p>Welcome to your Code Quality and Technical Debt Analyzer.</p>
+
+    <!-- Overview Cards -->
+    <div class="grid" style="margin-top:25px">
+
+        <div class="card">
+            <h3>Total Analyses</h3>
+            <p class="stat" id="totalAnalyses">0</p>
+        </div>
+
+        <div class="card">
+            <h3>Repositories</h3>
+            <p class="stat" id="totalRepositories">0</p>
+        </div>
+
+        <div class="card">
+            <h3>Repository Scans</h3>
+            <p class="stat" id="totalRepositoryScans">0</p>
+        </div>
+
+        <div class="card">
+            <h3>Average Debt Score</h3>
+            <p class="stat" id="averageScore">0</p>
+        </div>
+
+        <div class="card">
+            <h3>Duplicate Groups</h3>
+            <p class="stat" id="duplicateGroups">0</p>
+        </div>
+
+        <div class="card">
+            <h3>Duplicate Functions</h3>
+            <p class="stat" id="duplicateFunctions">0</p>
+        </div>
+
+        <div class="card">
+            <h3>Dependency CVEs</h3>
+            <p class="stat" id="dependencyVulns" style="color: #dc2626;">0</p>
+        </div>
+
+    </div>
+
+    <!-- Analytics Charts Grid -->
+    <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin-top: 20px;">
+        <div class="card">
+            <h2>Security Vulnerabilities by Severity</h2>
+            <div style="position: relative; height: 260px; max-width: 320px; margin: 0 auto;">
+                <canvas id="securityChart"></canvas>
+            </div>
+            <div id="securitySummary" style="margin-top: 15px;"></div>
+        </div>
+
+        <div class="card">
+            <h2>Code Quality Rating Distribution</h2>
+            <div style="position: relative; height: 260px;">
+                <canvas id="qualityChart"></canvas>
+            </div>
+            <div id="qualityDistribution" style="margin-top: 15px;"></div>
+        </div>
+    </div>
+
+    <!-- Technical Debt Trend -->
+    <div class="card" id="debtTrendCard" style="display: none;">
+        <h2>Technical Debt Trend (Recent Analyses)</h2>
+        <div style="position: relative; height: 250px;">
+            <canvas id="debtTrendChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Recent Code Analyses -->
+    <div class="card">
+        <h2>Recent Code Analyses</h2>
+        <div id="recentAnalyses"></div>
+    </div>
+
+    <!-- Recent Repository Scans -->
+    <div class="card">
+        <h2>Recent Repository Scan Activity</h2>
+        <div id="recentRepositoryScans"></div>
+    </div>
+
+</div>
+
+<script>
+
+const token = localStorage.getItem("access_token");
+
+if (!token) {
+    window.location.href = "/login";
+}
+
+// Escape values before displaying them in HTML
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, function(character) {
+        return {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        }[character];
+    });
+}
+
+function formatDate(dateValue) {
+    if (!dateValue) {
+        return "Not available";
+    }
+
+    const date = new Date(dateValue);
+
+    if (isNaN(date.getTime())) {
+        return "Not available";
+    }
+
+    return date.toLocaleString();
+}
+
+async function loadDashboard() {
+
+    try {
+
+        const response = await fetch("/api/dashboard", {
+            headers: {
+                "Authorization": "Bearer " + token
+            }
+        });
+
+        if (response.status === 401) {
+            logout();
+            return;
+        }
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.message || "Unable to load dashboard"
+            );
+        }
+
+        const overview = data.overview || {};
+
+        // Overview statistics
+        document.getElementById("totalAnalyses").textContent =
+            overview.total_analyses ?? 0;
+
+        document.getElementById("totalRepositories").textContent =
+            overview.total_repositories ?? 0;
+
+        document.getElementById("totalRepositoryScans").textContent =
+            overview.total_repository_scans ?? 0;
+
+        document.getElementById("averageScore").textContent =
+            overview.average_technical_debt_score ?? 0;
+
+        document.getElementById("duplicateGroups").textContent =
+            overview.total_duplicate_groups ?? 0;
+
+        document.getElementById("duplicateFunctions").textContent =
+            overview.total_duplicate_functions ?? 0;
+
+        const depEl = document.getElementById("dependencyVulns");
+        if (depEl) {
+            depEl.textContent = overview.total_dependency_vulnerabilities ?? 0;
+        }
+
+
+        // Quality distribution
+        const ratings = data.quality_distribution || {};
+
+        document.getElementById("qualityDistribution").innerHTML =
+            Object.entries(ratings).map(([name, count]) => `
+                <p>
+                    ${escapeHTML(name)}:
+                    <strong>${escapeHTML(count)}</strong>
+                </p>
+            `).join("") || "<p>No quality data available.</p>";
+
+
+        // Security summary
+        const security = data.security_summary || {};
+
+        document.getElementById("securitySummary").innerHTML =
+            Object.entries(security).map(([name, count]) => `
+                <p>
+                    ${escapeHTML(name)} Severity:
+                    <strong>${escapeHTML(count)}</strong>
+                </p>
+            `).join("") || "<p>No security data available.</p>";
+
+        // Render Interactive Visual Charts with Chart.js
+        if (window.Chart) {
+            // 1. Security Doughnut Chart
+            const secLabels = Object.keys(security);
+            const secValues = Object.values(security);
+            const secTotal = secValues.reduce((a, b) => a + b, 0);
+
+            if (secTotal > 0) {
+                const secCanvas = document.getElementById("securityChart");
+                if (secCanvas) {
+                    new Chart(secCanvas.getContext("2d"), {
+                        type: "doughnut",
+                        data: {
+                            labels: secLabels,
+                            datasets: [{
+                                data: secValues,
+                                backgroundColor: ["#dc2626", "#ea580c", "#2563eb"],
+                                borderWidth: 2
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: { position: "bottom" }
+                            }
+                        }
+                    });
+                }
+            }
+
+            // 2. Quality Rating Bar Chart
+            const qualLabels = Object.keys(ratings);
+            const qualValues = Object.values(ratings);
+            const qualTotal = qualValues.reduce((a, b) => a + b, 0);
+
+            if (qualTotal > 0) {
+                const qualCanvas = document.getElementById("qualityChart");
+                if (qualCanvas) {
+                    new Chart(qualCanvas.getContext("2d"), {
+                        type: "bar",
+                        data: {
+                            labels: qualLabels,
+                            datasets: [{
+                                label: "Count",
+                                data: qualValues,
+                                backgroundColor: ["#16a34a", "#2563eb", "#d97706", "#dc2626"],
+                                borderRadius: 4
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            scales: {
+                                y: { beginAtZero: true, ticks: { precision: 0 } }
+                            },
+                            plugins: {
+                                legend: { display: false }
+                            }
+                        }
+                    });
+                }
+            }
+
+            // 3. Technical Debt Trend Line Chart
+            const analysesList = data.recent_analyses || [];
+            if (analysesList.length > 1) {
+                const trendCard = document.getElementById("debtTrendCard");
+                const trendCanvas = document.getElementById("debtTrendChart");
+                if (trendCard && trendCanvas) {
+                    trendCard.style.display = "block";
+                    const trendAnalyses = [...analysesList].reverse();
+                    new Chart(trendCanvas.getContext("2d"), {
+                        type: "line",
+                        data: {
+                            labels: trendAnalyses.map(a => "#" + a.analysis_id),
+                            datasets: [{
+                                label: "Debt Score (0-100)",
+                                data: trendAnalyses.map(a => a.technical_debt_score),
+                                borderColor: "#2563eb",
+                                backgroundColor: "rgba(37, 99, 235, 0.12)",
+                                fill: true,
+                                tension: 0.3,
+                                pointRadius: 5
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            scales: {
+                                y: { min: 0, max: 100 }
+                            }
+                        }
+                    });
+                }
+            }
+        }
+
+
+        // Recent code analyses
+        const analyses = data.recent_analyses || [];
+
+        document.getElementById("recentAnalyses").innerHTML =
+            analyses.length
+            ? analyses.map(item => `
+                <div class="card">
+                    <p>
+                        <strong>Analysis ID:</strong>
+                        ${escapeHTML(item.analysis_id)}
+                    </p>
+
+                    <p>
+                        <strong>Debt Score:</strong>
+                        ${escapeHTML(item.technical_debt_score)}
+                    </p>
+
+                    <p>
+                        <strong>Quality Rating:</strong>
+                        ${escapeHTML(item.quality_rating)}
+                    </p>
+
+                    <p>
+                        <strong>Date:</strong>
+                        ${escapeHTML(formatDate(item.created_at))}
+                    </p>
+                </div>
+            `).join("")
+            : "<p>No code analyses available yet.</p>";
+
+
+        // Recent repository scans
+        const scans = data.recent_repository_scans || [];
+
+        document.getElementById("recentRepositoryScans").innerHTML =
+            scans.length
+            ? scans.map(item => `
+                <div class="card">
+
+                    <p>
+                        <strong>Scan ID:</strong>
+                        ${escapeHTML(item.scan_id)}
+                    </p>
+
+                    <p>
+                        <strong>Repository:</strong>
+                        ${escapeHTML(item.repository_url)}
+                    </p>
+
+                    <p>
+                        <strong>Files Scanned:</strong>
+                        ${escapeHTML(item.files_scanned)}
+                    </p>
+
+                    <p>
+                        <strong>Security Issues:</strong>
+                        ${escapeHTML(item.security_issues)}
+                    </p>
+
+                    <p>
+                        <strong>Duplicate Functions:</strong>
+                        ${escapeHTML(item.duplicate_functions)}
+                    </p>
+
+                    <p>
+                        <strong>Scan Date:</strong>
+                        ${escapeHTML(formatDate(item.created_at))}
+                    </p>
+
+                </div>
+            `).join("")
+            : "<p>No repository scans available yet.</p>";
+
+    } catch (error) {
+
+        document.getElementById("recentRepositoryScans").textContent =
+            error.message;
+
+    }
+}
+
+
+function logout() {
+
+    localStorage.removeItem("access_token");
+    window.location.href = "/login";
+
+}
+
+
+loadDashboard();
+
+</script>
+
+</body>
+</html>

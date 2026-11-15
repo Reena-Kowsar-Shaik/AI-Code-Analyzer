@@ -1,0 +1,464 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Analysis History - AI Code Analyzer</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <style>
+        .history-container {
+            max-width: 1100px;
+            margin: 30px auto;
+            padding: 20px;
+        }
+
+        .history-actions {
+            display: flex;
+            gap: 10px;
+            margin: 20px 0;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 10px 16px;
+            cursor: pointer;
+        }
+
+        .history-card {
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            padding: 16px;
+            margin-bottom: 15px;
+        }
+
+        .history-card a {
+            text-decoration: none;
+        }
+
+        .duplicate-details {
+            background: #f7f7f7;
+            padding: 12px;
+            margin-top: 12px;
+            border-radius: 5px;
+        }
+
+        .duplicate-group {
+            border-bottom: 1px solid #ddd;
+            padding: 10px 0;
+        }
+
+        .no-duplicates {
+            color: green;
+        }
+
+        .history-card p {
+            margin: 8px 0;
+        }
+    </style>
+</head>
+
+<body>
+
+<nav class="navbar">
+    <h2>AI Code Analyzer</h2>
+
+    <div>
+        <a href="/dashboard">Dashboard</a>
+        <a href="/analyzer">Analyzer</a>
+        <a href="/repositories">Repositories</a>
+        <a href="/dependencies">Dependencies</a>
+        <a href="/history">History</a>
+    </div>
+</nav>
+
+<div class="history-container">
+
+    <h1>Analysis History</h1>
+
+    <p>
+        View your previous code analysis reports, duplicate
+        functions and technical debt information.
+    </p>
+
+    <div class="history-actions">
+        <button onclick="downloadCSV()">Download CSV</button>
+
+        <button onclick="window.location.href='/dashboard'">
+            Back to Dashboard
+        </button>
+    </div>
+
+    <p id="message">Loading analysis history...</p>
+
+    <div id="history-list"></div>
+
+</div>
+
+<script>
+
+const token = localStorage.getItem("access_token");
+
+let historyRecords = [];
+
+
+function escapeHTML(value) {
+
+    return String(value ?? "").replace(/[&<>"']/g, function(character) {
+        return {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        }[character];
+    });
+
+}
+
+
+function formatDate(value) {
+
+    if (!value) {
+        return "N/A";
+    }
+
+    const date = new Date(value);
+
+    return isNaN(date.getTime())
+        ? "N/A"
+        : date.toLocaleString();
+
+}
+
+
+async function loadHistory() {
+
+    const message = document.getElementById("message");
+
+    const historyList = document.getElementById("history-list");
+
+    if (!token) {
+        message.textContent = "Please log in first.";
+        window.location.href = "/login";
+        return;
+    }
+
+    try {
+
+        const response = await fetch("/api/history", {
+            headers: {
+                "Authorization": "Bearer " + token
+            }
+        });
+
+        const data = await response.json();
+
+        if (response.status === 401) {
+            localStorage.removeItem("access_token");
+            window.location.href = "/login";
+            return;
+        }
+
+        if (!response.ok) {
+
+            message.textContent =
+                data.message || "Unable to load history.";
+
+            return;
+        }
+
+        historyRecords = data.history || [];
+
+        message.textContent =
+            "Total analyses: " + historyRecords.length;
+
+        historyList.innerHTML = "";
+
+        if (historyRecords.length === 0) {
+
+            historyList.textContent =
+                "No analysis records found.";
+
+            return;
+        }
+
+        historyRecords.forEach(record => {
+
+            const quality = record.quality_analysis || {};
+
+            const debt = record.technical_debt || {};
+
+            const security = record.security_analysis || {};
+
+            const duplicate =
+                record.duplicate_detection ||
+                quality.duplicate_detection ||
+                {};
+
+            const duplicateGroups =
+                duplicate.duplicate_groups || [];
+
+            const duplicateGroupCount =
+                duplicate.total_duplicate_groups ?? 0;
+
+            const duplicateFunctionCount =
+                duplicate.duplicate_functions_count ?? 0;
+
+
+            // Create history card
+            const card = document.createElement("div");
+
+            card.className = "history-card";
+
+
+            card.innerHTML = `
+                <h3>
+                    Analysis #${escapeHTML(record.analysis_id)}
+                </h3>
+
+                <p>
+                    <strong>Quality Rating:</strong>
+                    ${escapeHTML(debt.quality_rating || "N/A")}
+                </p>
+
+                <p>
+                    <strong>Technical Debt Score:</strong>
+                    ${escapeHTML(debt.technical_debt_score ?? "N/A")}
+                </p>
+
+                <p>
+                    <strong>Total Lines:</strong>
+                    ${escapeHTML(quality.total_lines ?? "N/A")}
+                </p>
+
+                <p>
+                    <strong>Total Functions:</strong>
+                    ${escapeHTML(quality.total_functions ?? "N/A")}
+                </p>
+
+                <p>
+                    <strong>Security Issues:</strong>
+                    ${escapeHTML(security.total_issues ?? 0)}
+                </p>
+
+                <p>
+                    <strong>Duplicate Groups:</strong>
+                    ${escapeHTML(duplicateGroupCount)}
+                </p>
+
+                <p>
+                    <strong>Duplicate Functions:</strong>
+                    ${escapeHTML(duplicateFunctionCount)}
+                </p>
+
+                <p>
+                    <strong>Date:</strong>
+                    ${escapeHTML(formatDate(record.created_at))}
+                </p>
+
+                <div class="duplicate-details">
+
+                    <h4>Duplicate Function Details</h4>
+
+                    ${
+                        duplicateGroups.length > 0
+
+                        ? duplicateGroups.map((group, index) => `
+
+                            <div class="duplicate-group">
+
+                                <strong>
+                                    Duplicate Group ${index + 1}
+                                </strong>
+
+                                <p>
+                                    Functions:
+                                    ${escapeHTML(group.duplicate_count)}
+                                </p>
+
+                                ${(group.functions || []).map(func => `
+
+                                    <p>
+                                        Function Name:
+                                        <strong>
+                                            ${escapeHTML(func.function_name)}
+                                        </strong>
+                                        <br>
+
+                                        Start Line:
+                                        ${escapeHTML(func.start_line)}
+                                        <br>
+
+                                        End Line:
+                                        ${escapeHTML(func.end_line)}
+                                    </p>
+
+                                `).join("")}
+
+                            </div>
+
+                        `).join("")
+
+                        : `
+                            <p class="no-duplicates">
+                                No duplicate functions detected.
+                            </p>
+                        `
+                    }
+
+                </div>
+
+                <br>
+
+                <a href="/analysis/${encodeURIComponent(record.analysis_id)}">
+                    View Full Report
+                </a>
+            `;
+
+            historyList.appendChild(card);
+
+        });
+
+    } catch (error) {
+
+        message.textContent =
+            "Error loading analysis history.";
+
+    }
+
+}
+
+
+// CSV escaping
+function csvValue(value) {
+
+    const safeValue = String(value ?? "");
+
+    return '"' + safeValue.replace(/"/g, '""') + '"';
+
+}
+
+
+// Download history as CSV
+function downloadCSV() {
+
+    if (historyRecords.length === 0) {
+
+        alert("No analysis records available to download.");
+
+        return;
+    }
+
+    const headers = [
+
+        "Analysis ID",
+        "Created At",
+        "Total Lines",
+        "Total Functions",
+        "Total Classes",
+        "Maintainability Index",
+        "Technical Debt Score",
+        "Quality Rating",
+        "Issues Found",
+        "Security Issues",
+        "Duplicate Groups",
+        "Duplicate Functions"
+
+    ];
+
+
+    const rows = historyRecords.map(record => {
+
+        const quality = record.quality_analysis || {};
+
+        const debt = record.technical_debt || {};
+
+        const security = record.security_analysis || {};
+
+        const duplicate =
+            record.duplicate_detection ||
+            quality.duplicate_detection ||
+            {};
+
+
+        return [
+
+            record.analysis_id,
+
+            record.created_at,
+
+            quality.total_lines,
+
+            quality.total_functions,
+
+            quality.total_classes,
+
+            quality.maintainability_index,
+
+            debt.technical_debt_score,
+
+            debt.quality_rating,
+
+            debt.issues_found,
+
+            security.total_issues,
+
+            duplicate.total_duplicate_groups ?? 0,
+
+            duplicate.duplicate_functions_count ?? 0
+
+        ];
+
+    });
+
+
+    const csvContent = [
+
+        headers,
+
+        ...rows
+
+    ].map(row => row.map(csvValue).join(",")).join("\r\n");
+
+
+    const blob = new Blob(
+
+        ["\uFEFF" + csvContent],
+
+        { type: "text/csv;charset=utf-8;" }
+
+    );
+
+
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement("a");
+
+    link.href = url;
+
+    link.download = "code_analysis_history.csv";
+
+    document.body.appendChild(link);
+
+    link.click();
+
+    link.remove();
+
+    URL.revokeObjectURL(url);
+
+}
+
+
+loadHistory();
+
+</script>
+
+</body>
+</html>

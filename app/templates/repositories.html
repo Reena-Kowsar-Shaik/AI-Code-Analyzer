@@ -1,0 +1,349 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GitHub Repository Scanner</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 30px;
+            background: #f4f6f9;
+            color: #222;
+        }
+
+        .container {
+            max-width: 1100px;
+            margin: 0 auto;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 25px;
+        }
+
+        .header h1 {
+            margin: 0;
+        }
+
+        .navigation {
+            display: flex;
+            gap: 18px;
+        }
+
+        .navigation a {
+            color: #2457a7;
+            text-decoration: none;
+        }
+
+        .card {
+            background: white;
+            padding: 25px;
+            border-radius: 8px;
+            margin-bottom: 25px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+        }
+
+        .card h2 {
+            margin-top: 0;
+            margin-bottom: 20px;
+        }
+
+        .repo-form {
+            display: flex;
+            align-items: end;
+            gap: 12px;
+        }
+
+        .input-group {
+            flex: 1;
+        }
+
+        .input-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+
+        .input-group input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+
+        button {
+            padding: 12px 18px;
+            border: none;
+            border-radius: 5px;
+            background: #2457a7;
+            color: white;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        button:hover {
+            background: #193f7b;
+        }
+
+        .refresh-button {
+            margin-bottom: 15px;
+        }
+
+        .table-wrapper {
+            width: 100%;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+        }
+
+        th, td {
+            padding: 14px;
+            border: 1px solid #ddd;
+            text-align: left;
+        }
+
+        th {
+            background: #eef2f7;
+        }
+
+        td {
+            overflow-wrap: anywhere;
+        }
+
+        #message {
+            margin-top: 15px;
+            font-weight: 600;
+        }
+
+        @media (max-width: 650px) {
+            body {
+                padding: 15px;
+            }
+
+            .repo-form {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .repo-form button {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+
+<body>
+<div class="container">
+
+    <div class="header">
+        <h1>GitHub Repository Scanner</h1>
+
+        <div class="navigation">
+            <a href="/dashboard">Back to Dashboard</a>
+            <a href="/dependencies">Dependencies</a>
+            <a href="/repository-history">Scan History</a>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Add GitHub Repository</h2>
+
+        <form id="repo-form" class="repo-form">
+            <div class="input-group">
+                <label for="repo-url">GitHub Repository URL</label>
+                <input
+                    type="url"
+                    id="repo-url"
+                    placeholder="https://github.com/username/repository"
+                    required
+                >
+            </div>
+
+            <button type="submit">Add Repository</button>
+        </form>
+
+        <p id="message"></p>
+    </div>
+
+    <div class="card">
+        <h2>My Repositories</h2>
+
+        <button type="button" class="refresh-button"
+                onclick="loadRepositories()">
+            Refresh Repositories
+        </button>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Repository Name</th>
+                        <th>GitHub URL</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+                <tbody id="repo-list">
+                    <tr>
+                        <td colspan="5">Loading repositories...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    const token = localStorage.getItem("access_token");
+
+    if (!token) {
+        window.location.href = "/login";
+    }
+
+    document.getElementById("repo-form").addEventListener(
+        "submit", async function(event) {
+
+            event.preventDefault();
+
+            const repoUrl = document.getElementById("repo-url").value.trim();
+            const message = document.getElementById("message");
+
+            try {
+                const response = await fetch("/api/repositories/add", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": "Bearer " + token
+                    },
+                    body: JSON.stringify({ repo_url: repoUrl })
+                });
+
+                const data = await response.json();
+                message.textContent = data.message || "Request completed.";
+
+                if (response.ok) {
+                    document.getElementById("repo-url").value = "";
+                    loadRepositories();
+                }
+
+            } catch (error) {
+                message.textContent = "Unable to add repository.";
+            }
+        }
+    );
+
+    async function loadRepositories() {
+        const table = document.getElementById("repo-list");
+
+        try {
+            const response = await fetch("/api/repositories/list", {
+                headers: {
+                    "Authorization": "Bearer " + token
+                }
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || "Unable to load repositories");
+            }
+
+            table.replaceChildren();
+
+            if (!data.repositories || data.repositories.length === 0) {
+                const row = document.createElement("tr");
+                const cell = document.createElement("td");
+                cell.colSpan = 5;
+                cell.textContent = "No repositories added yet.";
+                row.appendChild(cell);
+                table.appendChild(row);
+                return;
+            }
+
+            data.repositories.forEach(repo => {
+                const row = document.createElement("tr");
+
+                const id = document.createElement("td");
+                id.textContent = repo.id;
+
+                const name = document.createElement("td");
+                name.textContent = repo.repo_name;
+
+                const url = document.createElement("td");
+                url.textContent = repo.repo_url;
+
+                const status = document.createElement("td");
+                status.textContent = repo.status;
+
+                const action = document.createElement("td");
+                const scanButton = document.createElement("button");
+
+                scanButton.textContent = "Scan";
+                scanButton.onclick = () => scanRepository(repo.id);
+
+                action.appendChild(scanButton);
+                row.append(id, name, url, status, action);
+                table.appendChild(row);
+            });
+
+        } catch (error) {
+            table.textContent = error.message;
+        }
+    }
+
+    async function scanRepository(repositoryId) {
+        const message = document.getElementById("message");
+        message.textContent = "Scanning repository. Please wait...";
+
+        try {
+            const response = await fetch("/api/repositories/scan", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + token
+                },
+                body: JSON.stringify({
+                    repository_id: repositoryId
+                })
+            });
+
+            const data = await response.json();
+
+            message.textContent = data.message ||
+                (response.ok ? "Scan completed." : "Scan failed.");
+
+            if (response.ok) {
+                loadRepositories();
+            }
+
+        } catch (error) {
+            message.textContent = "Repository scanning failed.";
+        }
+    }
+
+    loadRepositories();
+</script>
+
+</body>
+</html>

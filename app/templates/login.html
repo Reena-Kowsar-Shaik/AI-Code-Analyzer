@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Login - AI Code Analyzer</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<div class="container">
+    <div class="card">
+        <h1>AI Code Analyzer</h1>
+        <h2>Login</h2>
+
+        <form id="loginForm">
+            <input type="email" id="email"
+                   placeholder="Email address" required>
+
+            <input type="password" id="password"
+                   placeholder="Password" required>
+
+            <button type="submit">Login</button>
+        </form>
+
+        <div id="message" class="message"></div>
+
+        <p style="margin-top:20px">
+            Don't have an account?
+            <a href="/register">Register here</a>
+        </p>
+    </div>
+</div>
+
+<script>
+document.getElementById("loginForm").addEventListener("submit",
+async function(event) {
+
+    event.preventDefault();
+
+    const message = document.getElementById("message");
+
+    try {
+        const response = await fetch("/api/auth/login", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                email: document.getElementById("email").value,
+                password: document.getElementById("password").value
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            message.textContent = data.message || "Login failed";
+            return;
+        }
+
+        localStorage.setItem("access_token", data.access_token);
+
+        window.location.href = "/dashboard";
+
+    } catch (error) {
+        message.textContent = "Unable to connect to server.";
+    }
+});
+</script>
+
+</body>
+</html>
